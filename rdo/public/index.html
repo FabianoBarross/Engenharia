@@ -394,7 +394,7 @@ const firebaseConfig = {
   appId: "1:510402451763:web:959ac4cdcdf416fdca0646"
 };
 // E-mail(s) com acesso total desde o primeiro login. Use o mesmo e-mail em firestore.rules.
-const VERSAO = "09/12/2026";
+const VERSAO = "09/12/2026b";
 const ADMINS = ["lukasbarross@gmail.com"].map(e => e.toLowerCase());
 
 const FRENTES = {
@@ -2203,13 +2203,18 @@ function parseProgramacao(XLSX, wb, areasAlvo) {
   if (col.un == null) col.un = col.pr - 1;
   const alvo = new Set(areasAlvo.map(norm));
   // a CT pode vir escrita por extenso na coluna Área ("CT - Câmara de Transição")
-  const areaDe = v => { const n = norm(v); return !alvo.has(n) && alvo.has("CT") && /^CT\b|CAMARA DE TRANSICAO/.test(n) ? "CT" : n; };
+  // área → frente: "EEAB01", "EEAB-01", "EAB 1", "CT", "CT - Câmara de Transição" (como o Reporte Semanal lê)
+  const estDe = v => { const t = " " + norm(v).replace(/[^A-Z0-9]+/g, " ") + " "; const m = /\bE?EA ?B ?0*([123])\b/.exec(t); if (m) return "EEAB0" + m[1]; if (/\bCT\b|CAMARA DE TRANSICAO/.test(t)) return "CT"; return null; };
+  const areaDe = v => { const n = norm(v); if (!n || alvo.has(n)) return n; const e = estDe(n); return e && alvo.has(e) ? e : n; };
+  // linha sem área embaixo de um título de estrutura ("CT", "EEAB02"): vale a estrutura do título
+  let secEst = null;
   const atividades = [], avisos = [...avisos0]; let secao = "";
   const txt = v => { const s = String(v ?? "").trim(); return (s === "-" || /^n\/?a$/i.test(s)) ? "" : s; };
   for (let i = dRow + 1; i < rows.length; i++) {
     const r = rows[i] || [];
     const area = areaDe(r[col.area]); const atv = String(r[col.atv] ?? "").trim(); const marca = norm(r[col.pr]);
-    if (!area && atv && r[col.item] == null && marca !== "R" && marca !== "P") { secao = atv; continue; }
+    if (!area && atv && r[col.item] == null && marca !== "R" && marca !== "P") { secao = atv; const e = estDe(atv); if (e && norm(atv).length <= 30) secEst = e; else if (!/^EXECUCAO$/.test(norm(atv)) && !e) secEst = null; continue; }
+    if (!area && marca === "P" && secEst && alvo.has(secEst)) { r[col.area] = secEst; i--; continue; }
     if (marca !== "P" || !alvo.has(area)) continue;
     const prev = {};
     dateCols.forEach((j, k) => { const v = r[j]; if (typeof v === "number" && v > 0) prev[dias[k]] = Math.round(v * 1000) / 1000; });
